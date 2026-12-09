@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Builds UsageWidgetSetup.exe: a single-file, per-user installer with the widget embedded. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>UsageWidgetSetup</AssemblyName>
+    <RootNamespace>UsageWidgetSetup</RootNamespace>
+    <ApplicationIcon>..\assets\app.ico</ApplicationIcon>
+    <ApplicationManifest>..\app.manifest</ApplicationManifest>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <DebugType>none</DebugType>
+    <Product>Usage Widget</Product>
+    <Description>Usage Widget Setup</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+    <ProjectReference Include="..\UsageWidget.csproj" ReferenceOutputAssembly="false" />
+    <EmbeddedResource Include="..\bin\$(Configuration)\net48\UsageWidget.exe" LogicalName="UsageWidget.exe" />
+    <EmbeddedResource Include="..\bin\$(Configuration)\net48\UsageWidget.exe.config" LogicalName="UsageWidget.exe.config" />
+  </ItemGroup>
+
+</Project>
