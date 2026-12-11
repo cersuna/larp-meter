@@ -1,7 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 
-namespace UsageWidget
+namespace LarpMeter
 {
     static class Native
     {

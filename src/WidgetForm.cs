@@ -8,7 +8,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
 
-namespace UsageWidget
+namespace LarpMeter
 {
     /// <summary>
     /// One of the widget's windows (plan limits, live tokens or GitHub): borderless and self-painted.
@@ -69,7 +69,7 @@ namespace UsageWidget
             this.panes = panes;
             this.toggle = toggle;
             this.switchRange = switchRange;
-            Text = "Usage Widget · " + pane;
+            Text = "Larp Meter · " + pane;
             Icon = icon;
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;

@@ -6,7 +6,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace UsageWidget
+namespace LarpMeter
 {
     /// <summary>
     /// Token throughput per account, read from the session logs the tools write as they work:

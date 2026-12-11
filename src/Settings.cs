@@ -8,7 +8,7 @@ using System.Text;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-namespace UsageWidget
+namespace LarpMeter
 {
     enum WindowMode { Desktop, Normal, OnTop }
 
@@ -16,11 +16,11 @@ namespace UsageWidget
     [Flags]
     enum Sections { Limits = 1, Tokens = 2, GitHub = 4 }
 
-    /// <summary>Plain key=value settings in %APPDATA%\UsageWidget\settings.ini.</summary>
+    /// <summary>Plain key=value settings in %APPDATA%\LarpMeter\settings.ini.</summary>
     sealed class Settings
     {
         public static readonly string Folder = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "UsageWidget");
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LarpMeter");
         public static string FilePath => Path.Combine(Folder, "settings.ini");
 
         /// <summary>Every window, in menu order.</summary>
@@ -43,8 +43,27 @@ namespace UsageWidget
 
         public void SetPosition(Sections pane, Point p) => positions[pane] = p;
 
+        /// <summary>Before 1.4 the app was called Usage Widget: bring its settings over, once.</summary>
+        static void MoveOldSettings()
+        {
+            try
+            {
+                // Beside the current folder (not a fixed path), so a redirected folder never touches the real one.
+                string oldFolder = Path.Combine(Path.GetDirectoryName(Folder), "UsageWidget");
+                string oldFile = Path.Combine(oldFolder, "settings.ini");
+                if (File.Exists(FilePath) || !File.Exists(oldFile)) return;
+                Directory.CreateDirectory(Folder);
+                File.Move(oldFile, FilePath);
+                string probe = Path.Combine(oldFolder, "claude-probe"); // an empty working folder, made again when needed
+                if (Directory.Exists(probe) && !Directory.EnumerateFileSystemEntries(probe).Any()) Directory.Delete(probe);
+                if (!Directory.EnumerateFileSystemEntries(oldFolder).Any()) Directory.Delete(oldFolder);
+            }
+            catch { /* start with defaults */ }
+        }
+
         public static Settings Load()
         {
+            MoveOldSettings();
             var s = new Settings();
             bool sawSections = false;
             string oldView = null;
@@ -113,7 +132,7 @@ namespace UsageWidget
             {
                 Directory.CreateDirectory(Folder);
                 var sb = new StringBuilder();
-                sb.AppendLine("# Usage Widget settings. Most options are in the widget's right-click menu.");
+                sb.AppendLine("# Larp Meter settings. Most options are in the widget's right-click menu.");
                 sb.AppendLine("# Edit while the widget is closed, or use 'Reload settings' from the menu.");
                 sb.AppendLine("# mode: desktop (stays under other windows) | normal | top (always on top)");
                 sb.AppendLine("mode=" + (Mode == WindowMode.OnTop ? "top" : Mode == WindowMode.Normal ? "normal" : "desktop"));
@@ -161,7 +180,8 @@ namespace UsageWidget
     static class AutoStart
     {
         const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        const string ValueName = "UsageWidget";
+        const string ValueName = "LarpMeter";
+        const string OldValueName = "UsageWidget"; // before 1.4
 
         public static bool IsEnabled()
         {
@@ -175,6 +195,7 @@ namespace UsageWidget
             {
                 if (enabled) key.SetValue(ValueName, "\"" + Application.ExecutablePath + "\"");
                 else key.DeleteValue(ValueName, false);
+                key.DeleteValue(OldValueName, false);
             }
         }
     }

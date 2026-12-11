@@ -8,7 +8,7 @@
 # Afterwards:
 #   claude-work            starts Claude Code with that account (any normal claude arguments work)
 #   claude                 still uses your main account
-#   Usage Widget           shows both accounts
+#   Larp Meter             shows both accounts
 #   T3 Code                add a Claude provider instance whose home path is the new folder
 param(
     [Parameter(Mandatory = $true)][string]$Name,
@@ -24,7 +24,8 @@ $claude = (Get-Command claude.exe -ErrorAction SilentlyContinue).Source
 if (-not $claude) { $claude = Join-Path $env:USERPROFILE '.local\bin\claude.exe' }
 if (-not (Test-Path $claude)) { throw 'Claude Code (claude.exe) was not found. Install it first.' }
 $launcher = Join-Path (Split-Path $claude) "claude-$Name.cmd"
-$ini = Join-Path $env:APPDATA 'UsageWidget\settings.ini'
+$ini = Join-Path $env:APPDATA 'LarpMeter\settings.ini'
+$oldIni = Join-Path $env:APPDATA 'UsageWidget\settings.ini' # before 1.4 the widget was called Usage Widget
 
 function Read-AccountId([string]$folder) {
     try { (Get-Content (Join-Path $folder '.credentials.json') -Raw | ConvertFrom-Json).claudeAiOauth.accountUuid } catch { $null }
@@ -39,12 +40,13 @@ function Read-Email([string]$folder, [string]$fallback) {
 
 # Rewrites the widget's claude_dirs list. The widget saves its own settings, so stop it first.
 function Update-WidgetDirs([scriptblock]$change) {
-    $running = @(Get-Process UsageWidget -ErrorAction SilentlyContinue)
+    $running = @(Get-Process LarpMeter, UsageWidget -ErrorAction SilentlyContinue)
     $exe = if ($running.Count) { $running[0].Path } else { $null }
     $running | Stop-Process -Force
     if ($running.Count) { Start-Sleep -Milliseconds 400 }
 
     New-Item -ItemType Directory -Force (Split-Path $ini) | Out-Null
+    if (-not (Test-Path $ini) -and (Test-Path $oldIni)) { Move-Item $oldIni $ini } # what the widget does on its next start
     $lines = [System.Collections.Generic.List[string]]::new()
     if (Test-Path $ini) { foreach ($l in [IO.File]::ReadAllLines($ini)) { $lines.Add($l) } }
     $index = -1
@@ -57,8 +59,8 @@ function Update-WidgetDirs([scriptblock]$change) {
     [IO.File]::WriteAllLines($ini, $lines)
 
     if ($exe) { Start-Process $exe }
-    elseif (Test-Path (Join-Path $env:LOCALAPPDATA 'Programs\UsageWidget\UsageWidget.exe')) {
-        Start-Process (Join-Path $env:LOCALAPPDATA 'Programs\UsageWidget\UsageWidget.exe')
+    elseif (Test-Path (Join-Path $env:LOCALAPPDATA 'Programs\LarpMeter\LarpMeter.exe')) {
+        Start-Process (Join-Path $env:LOCALAPPDATA 'Programs\LarpMeter\LarpMeter.exe')
     }
 }
 

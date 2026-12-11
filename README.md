@@ -24,7 +24,7 @@ how fast you're burning tokens, and what you've shipped on GitHub.**
 
 <br><br>
 
-<a href="https://github.com/cersuna/larp-meter/releases/latest"><img src="https://img.shields.io/badge/download-UsageWidgetSetup.exe-2EA043?style=for-the-badge&logo=github&logoColor=white" alt="Download UsageWidgetSetup.exe" /></a>
+<a href="https://github.com/cersuna/larp-meter/releases/latest"><img src="https://img.shields.io/badge/download-LarpMeterSetup.exe-2EA043?style=for-the-badge&logo=github&logoColor=white" alt="Download LarpMeterSetup.exe" /></a>
 
 <br><br>
 
@@ -80,8 +80,8 @@ Hover any row, header or point on a graph for the exact numbers.
 
 ## 📦 Install
 
-1. Download **UsageWidgetSetup.exe** from [Releases](https://github.com/cersuna/larp-meter/releases/latest).
-2. Run it. It installs for your user only (no admin rights) as **Usage Widget**, and can start with Windows.
+1. Download **LarpMeterSetup.exe** from [Releases](https://github.com/cersuna/larp-meter/releases/latest).
+2. Run it. It installs for your user only (no admin rights) and can start with Windows.
 
 > [!NOTE]
 > The installer isn't code-signed, so SmartScreen may warn you the first time: choose **More info → Run anyway**.
@@ -89,9 +89,10 @@ Hover any row, header or point on a graph for the exact numbers.
 It needs nothing else on Windows 10 or 11 (the .NET Framework 4.8 it uses is built in). For the GitHub window,
 install the [GitHub CLI](https://cli.github.com) and run `gh auth login` once; the widget never sees your token.
 
-- **Update:** run a newer `UsageWidgetSetup.exe`. Your settings, window spots and startup choice are kept.
-- **Remove:** Windows Settings → Apps → Usage Widget.
-- **Unattended:** `UsageWidgetSetup.exe /silent` (optional `/nostart`, `/noautostart`).
+- **Update:** run a newer `LarpMeterSetup.exe`. Your settings, window spots and startup choice are kept.
+  It also replaces **Usage Widget**, the app's name before 1.4, and brings its settings along.
+- **Remove:** Windows Settings → Apps → Larp Meter.
+- **Unattended:** `LarpMeterSetup.exe /silent` (optional `/nostart`, `/noautostart`).
 
 ## 🔌 Where the numbers come from
 
@@ -165,7 +166,7 @@ countdowns, and once a minute (configurable) to check the accounts. Failed check
 <summary><b>⚙️ Settings file</b></summary>
 <br>
 
-`%APPDATA%\UsageWidget\settings.ini` (right-click → Edit settings file, then Reload settings):
+`%APPDATA%\LarpMeter\settings.ini` (right-click → Edit settings file, then Reload settings):
 
 ```ini
 mode=desktop          # desktop | normal | top
@@ -191,13 +192,13 @@ hidden_accounts=
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File install.ps1                  # build the installer and run it
-powershell -ExecutionPolicy Bypass -File install.ps1 -BuildOnly       # only build dist\UsageWidgetSetup.exe
+powershell -ExecutionPolicy Bypass -File install.ps1 -BuildOnly       # only build dist\LarpMeterSetup.exe
 powershell -ExecutionPolicy Bypass -File tools\make-screenshots.ps1   # redraw the pictures in docs\ (demo data)
 powershell -ExecutionPolicy Bypass -File tools\make-icon.ps1          # only if you change the icon
 ```
 
 Building needs the .NET SDK. The version number is in `Directory.Build.props`. To publish a new version:
-`gh release create v1.3.0 dist\UsageWidgetSetup.exe`.
+`gh release create v1.4.0 dist\LarpMeterSetup.exe`.
 
 | File                 | What's in it                                                       |
 | -------------------- | ------------------------------------------------------------------ |

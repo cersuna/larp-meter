@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 
-namespace UsageWidget
+namespace LarpMeter
 {
     /// <summary>
     /// Owns the account list and polls each account on its own schedule. Lives on the UI thread:

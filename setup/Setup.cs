@@ -8,12 +8,13 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-namespace UsageWidgetSetup
+namespace LarpMeterSetup
 {
     /// <summary>
-    /// UsageWidgetSetup.exe [/silent] [/nostart] [/noautostart]
-    /// UsageWidgetSetup.exe /uninstall [/silent] [/removesettings]
+    /// LarpMeterSetup.exe [/silent] [/nostart] [/noautostart]
+    /// LarpMeterSetup.exe /uninstall [/silent] [/removesettings]
     /// Per-user: needs no admin rights. A copy of this program is kept as the uninstaller.
+    /// Installing also replaces Usage Widget, the app's name before 1.4.
     /// </summary>
     static class Program
     {
@@ -48,30 +49,39 @@ namespace UsageWidgetSetup
 
     static class Installer
     {
-        const string AppName = "UsageWidget";
+        const string AppName = "LarpMeter";
+        const string OldName = "UsageWidget"; // the app before 1.4
         const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\" + AppName;
+        const string UninstallKeys = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\";
+        const string UninstallKey = UninstallKeys + AppName;
 
-        static readonly string Dir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", AppName);
-        static readonly string Exe = Path.Combine(Dir, "UsageWidget.exe");
+        static readonly string Programs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs");
+        static readonly string Dir = Path.Combine(Programs, AppName);
+        static readonly string Exe = Path.Combine(Dir, AppName + ".exe");
         static readonly string Uninstaller = Path.Combine(Dir, "uninstall.exe");
         static readonly string Shortcut = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Usage Widget.lnk");
+            Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Larp Meter.lnk");
         static readonly string SettingsDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), AppName);
+
+        static readonly string OldDir = Path.Combine(Programs, OldName);
+        static readonly string OldExe = Path.Combine(OldDir, OldName + ".exe");
 
         public static string Version => Assembly.GetExecutingAssembly().GetName().Version.ToString(3);
 
         public static bool IsInstalled => File.Exists(Exe);
 
-        /// <summary>On for a first install; an update keeps whatever the user chose.</summary>
+        /// <summary>Usage Widget, the app before it was renamed, is installed.</summary>
+        public static bool OldInstalled => File.Exists(OldExe);
+
+        /// <summary>On for a first install; an update (also from Usage Widget) keeps whatever the user chose.</summary>
         public static bool AutoStartDefault
         {
             get
             {
-                if (!IsInstalled) return true;
-                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RunKey)) return key?.GetValue(AppName) != null;
+                string name = IsInstalled ? AppName : OldInstalled ? OldName : null;
+                if (name == null) return true;
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RunKey)) return key?.GetValue(name) != null;
             }
         }
 
@@ -79,8 +89,8 @@ namespace UsageWidgetSetup
         {
             StopWidget();
             Directory.CreateDirectory(Dir);
-            Extract("UsageWidget.exe", Exe);
-            Extract("UsageWidget.exe.config", Exe + ".config");
+            Extract(AppName + ".exe", Exe);
+            Extract(AppName + ".exe.config", Exe + ".config");
             string self = Assembly.GetExecutingAssembly().Location;
             if (!string.Equals(self, Uninstaller, StringComparison.OrdinalIgnoreCase)) File.Copy(self, Uninstaller, true);
 
@@ -92,7 +102,7 @@ namespace UsageWidgetSetup
 
             using (RegistryKey key = Registry.CurrentUser.CreateSubKey(UninstallKey))
             {
-                key.SetValue("DisplayName", "Usage Widget");
+                key.SetValue("DisplayName", "Larp Meter");
                 key.SetValue("DisplayVersion", Version);
                 key.SetValue("DisplayIcon", Exe);
                 key.SetValue("InstallLocation", Dir);
@@ -104,6 +114,7 @@ namespace UsageWidgetSetup
             }
 
             CreateShortcut();
+            RemoveOld(); // the app moves its settings over when it starts
             if (start) Process.Start(new ProcessStartInfo(Exe) { UseShellExecute = false, WorkingDirectory = Dir });
         }
 
@@ -114,8 +125,23 @@ namespace UsageWidgetSetup
             File.Delete(Shortcut);
             File.Delete(Exe);
             File.Delete(Exe + ".config");
-            if (removeSettings && Directory.Exists(SettingsDir)) Directory.Delete(SettingsDir, true);
+            RemoveOld();
+            if (removeSettings)
+                foreach (string settings in new[] { SettingsDir, Path.Combine(Path.GetDirectoryName(SettingsDir), OldName) })
+                    if (Directory.Exists(settings)) Directory.Delete(settings, true);
             Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false);
+        }
+
+        /// <summary>Removes Usage Widget, the app before it was renamed: files, startup entry, shortcut, Apps entry.</summary>
+        static void RemoveOld()
+        {
+            using (RegistryKey key = Registry.CurrentUser.CreateSubKey(RunKey)) key.DeleteValue(OldName, false);
+            File.Delete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Usage Widget.lnk"));
+            foreach (string file in new[] { OldExe, OldExe + ".config", Path.Combine(OldDir, "uninstall.exe") })
+                try { File.Delete(file); } catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
+            try { if (Directory.Exists(OldDir) && !Directory.EnumerateFileSystemEntries(OldDir).Any()) Directory.Delete(OldDir); }
+            catch (IOException) { }
+            Registry.CurrentUser.DeleteSubKeyTree(UninstallKeys + OldName, false);
         }
 
         /// <summary>
@@ -136,7 +162,7 @@ namespace UsageWidgetSetup
 
         static void StopWidget()
         {
-            foreach (Process process in Process.GetProcessesByName(AppName))
+            foreach (Process process in Process.GetProcessesByName(AppName).Concat(Process.GetProcessesByName(OldName)))
                 using (process)
                 {
                     try { process.Kill(); } catch (InvalidOperationException) { continue; /* already exited */ }
@@ -175,7 +201,7 @@ namespace UsageWidgetSetup
                 link.GetType().InvokeMember(name, BindingFlags.SetProperty, null, link, new object[] { value });
             Set("TargetPath", Exe);
             Set("WorkingDirectory", Dir);
-            Set("Description", "Claude, Codex and Antigravity plan limits");
+            Set("Description", "Claude, Codex and Antigravity limits, live token use and GitHub activity");
             link.GetType().InvokeMember("Save", BindingFlags.InvokeMethod, null, link, null);
         }
     }
@@ -184,10 +210,10 @@ namespace UsageWidgetSetup
     {
         public SetupForm(bool uninstall)
         {
-            bool update = Installer.IsInstalled;
+            bool update = Installer.IsInstalled || Installer.OldInstalled;
             string verb = uninstall ? "Uninstall" : update ? "Update" : "Install";
 
-            Text = "Usage Widget Setup";
+            Text = "Larp Meter Setup";
             Icon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location);
             Font = new Font("Segoe UI", 9f);
             AutoScaleDimensions = new SizeF(96f, 96f);
@@ -200,7 +226,7 @@ namespace UsageWidgetSetup
 
             var title = new Label
             {
-                Text = uninstall ? "Uninstall Usage Widget" : "Usage Widget " + Installer.Version,
+                Text = uninstall ? "Uninstall Larp Meter" : "Larp Meter " + Installer.Version,
                 Font = new Font("Segoe UI Semibold", 13f),
                 AutoSize = true,
                 Location = new Point(18, 16),
@@ -209,8 +235,10 @@ namespace UsageWidgetSetup
             {
                 Text = uninstall
                     ? "This removes the widget from this PC. Your Claude, Codex and Antigravity logins aren't touched."
-                    : "Shows the plan limits of every Claude, Codex and Antigravity account signed in on this PC. "
-                        + "No admin rights needed.",
+                    : !Installer.IsInstalled && Installer.OldInstalled
+                        ? "Replaces Usage Widget, the app's old name, and keeps your settings and window spots."
+                        : "Your Claude, Codex and Antigravity limits, live token use and GitHub activity, on your desktop. "
+                            + "No admin rights needed.",
                 Location = new Point(20, 48),
                 Size = new Size(362, 38),
             };
@@ -241,7 +269,7 @@ namespace UsageWidgetSetup
                     return;
                 }
                 UseWaitCursor = false;
-                title.Text = uninstall ? "Usage Widget is removed" : "Usage Widget is running";
+                title.Text = uninstall ? "Larp Meter is removed" : "Larp Meter is running";
                 text.Text = uninstall
                     ? "You can close this window."
                     : "It sits on your desktop, under other windows. Click its tray icon to bring it up, or right-click it for options.";

@@ -7,7 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
 
-namespace UsageWidget
+namespace LarpMeter
 {
     /// <summary>One signed-in account that can report its plan limits.</summary>
     abstract class UsageSource

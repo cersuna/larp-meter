@@ -9,8 +9,8 @@
     <TargetFramework>net48</TargetFramework>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
-    <AssemblyName>UsageWidget</AssemblyName>
-    <RootNamespace>UsageWidget</RootNamespace>
+    <AssemblyName>LarpMeter</AssemblyName>
+    <RootNamespace>LarpMeter</RootNamespace>
     <ApplicationIcon>assets\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <PlatformTarget>AnyCPU</PlatformTarget>
@@ -18,8 +18,8 @@
     <DebugType>none</DebugType>
     <!-- The installer is its own project. -->
     <DefaultItemExcludes>$(DefaultItemExcludes);setup\**</DefaultItemExcludes>
-    <Product>Usage Widget</Product>
-    <Description>Desktop widget showing Claude, Codex and Antigravity plan limits</Description>
+    <Product>Larp Meter</Product>
+    <Description>Desktop widget: Claude, Codex and Antigravity limits, live token use and GitHub activity</Description>
   </PropertyGroup>
 
   <ItemGroup>

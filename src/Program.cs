@@ -9,14 +9,14 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using FormsTimer = System.Windows.Forms.Timer;
 
-namespace UsageWidget
+namespace LarpMeter
 {
     static class Program
     {
         [STAThread]
         static void Main()
         {
-            using (var mutex = new Mutex(true, @"Local\UsageWidget.SingleInstance", out bool firstInstance))
+            using (var mutex = new Mutex(true, @"Local\LarpMeter.SingleInstance", out bool firstInstance))
             {
                 if (!firstInstance) return;
                 Application.EnableVisualStyles();
@@ -49,7 +49,7 @@ namespace UsageWidget
             service = new UsageService(settings);
             icon = LoadIcon();
             menu = BuildMenu();
-            tray = new NotifyIcon { Icon = icon, Text = "Usage Widget", ContextMenuStrip = menu, Visible = settings.TrayIcon };
+            tray = new NotifyIcon { Icon = icon, Text = "Larp Meter", ContextMenuStrip = menu, Visible = settings.TrayIcon };
             tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) foreach (WidgetForm f in Panes()) f.Peek(); };
             _ = ui.Handle;
 
@@ -158,7 +158,7 @@ namespace UsageWidget
                 .Where(a => a.Windows != null && a.Windows.Count > 0)
                 .Select(a => (string.IsNullOrEmpty(a.Name) ? a.Provider.ToString() : a.Name) + " "
                     + Math.Floor(a.Windows.Min(w => w.LeftPercent(now))) + "%"));
-            string text = summary.Length == 0 ? "Usage Widget" : summary + " left";
+            string text = summary.Length == 0 ? "Larp Meter" : summary + " left";
             tray.Text = text.Length > 63 ? text.Substring(0, 62) + "…" : text; // Windows caps tray tips at 63 chars
         }
 

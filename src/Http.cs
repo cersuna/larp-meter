@@ -5,7 +5,7 @@ using System.Net;
 using System.Text;
 using System.Threading.Tasks;
 
-namespace UsageWidget
+namespace LarpMeter
 {
     /// <summary>A failure worth showing to the user, optionally with a server-requested retry delay.</summary>
     sealed class SourceException : Exception

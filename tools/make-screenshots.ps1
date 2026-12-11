@@ -5,13 +5,13 @@ param([float]$Scale = 1.5)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $root = Split-Path $PSScriptRoot
-$exe = Join-Path $root 'bin\Release\net48\UsageWidget.exe'
+$exe = Join-Path $root 'bin\Release\net48\LarpMeter.exe'
 if (-not (Test-Path $exe)) { throw "Build first: dotnet build -c Release" }
 $docs = Join-Path $root 'docs'; New-Item -ItemType Directory -Force $docs | Out-Null
-$work = Join-Path $env:TEMP 'UsageWidget-screenshots'; Remove-Item -Recurse -Force $work -EA SilentlyContinue; New-Item -ItemType Directory $work | Out-Null
+$work = Join-Path $env:TEMP 'LarpMeter-screenshots'; Remove-Item -Recurse -Force $work -EA SilentlyContinue; New-Item -ItemType Directory $work | Out-Null
 
 $asm = [Reflection.Assembly]::LoadFrom($exe)
-function T($n) { $asm.GetType("UsageWidget.$n", $true) }
+function T($n) { $asm.GetType("LarpMeter.$n", $true) }
 $NP = [Reflection.BindingFlags]'NonPublic,Public,Instance'; $SP = [Reflection.BindingFlags]'NonPublic,Public,Static'
 
 $settingsT = T 'Settings'; $sectionsT = T 'Sections'

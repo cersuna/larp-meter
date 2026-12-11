@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 
-namespace UsageWidget
+namespace LarpMeter
 {
     enum Provider { Codex, Claude, Antigravity }
 
