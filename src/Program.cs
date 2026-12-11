@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -26,7 +27,7 @@ namespace UsageWidget
         }
     }
 
-    /// <summary>App lifetime: tray icon, shared menu, timers, and the widget window.</summary>
+    /// <summary>App lifetime: tray icon, shared menu, timers, and one window per open section.</summary>
     sealed class WidgetApp : ApplicationContext
     {
         readonly Settings settings = Settings.Load();
@@ -36,7 +37,11 @@ namespace UsageWidget
         readonly NotifyIcon tray;
         readonly FormsTimer tick = new FormsTimer { Interval = 15000 };
         readonly FormsTimer rebuild = new FormsTimer { Interval = 3000 };
-        WidgetForm form;
+        readonly FormsTimer live = new FormsTimer { Interval = 5000 }; // token view: read new log lines
+        readonly TokenFeed feed = new TokenFeed();
+        readonly GitHubFeed github = new GitHubFeed();
+        readonly Dictionary<Sections, WidgetForm> forms = new Dictionary<Sections, WidgetForm>();
+        readonly Control ui = new Control(); // for posting work to the UI thread, whichever windows are open
         bool exiting;
 
         public WidgetApp()
@@ -45,9 +50,9 @@ namespace UsageWidget
             icon = LoadIcon();
             menu = BuildMenu();
             tray = new NotifyIcon { Icon = icon, Text = "Usage Widget", ContextMenuStrip = menu, Visible = settings.TrayIcon };
-            tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) form?.Peek(); };
+            tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) foreach (WidgetForm f in Panes()) f.Peek(); };
+            _ = ui.Handle;
 
-            CreateForm();
             service.Changed += UpdateTrayText;
             service.Discover();
             service.Tick();
@@ -55,35 +60,71 @@ namespace UsageWidget
             tick.Tick += (s, e) =>
             {
                 service.Tick();
-                form?.Invalidate(); // countdowns
+                if (Showing(Sections.GitHub)) github.Tick();
+                RelayoutAll(); // countdowns, and the token graph moving along
             };
             tick.Start();
-            rebuild.Tick += (s, e) => { rebuild.Stop(); CreateForm(); };
+            rebuild.Tick += (s, e) => { rebuild.Stop(); RebuildForms(); };
+            live.Tick += (s, e) => PollTokens();
+            feed.Updated += () => OnUi(() => Pane(Sections.Tokens)?.Relayout());
+            github.Updated += () => Pane(Sections.GitHub)?.Relayout(); // raised on the UI thread
+            ApplySections(byUser: false); // opens the windows
 
             SystemEvents.PowerModeChanged += OnPowerModeChanged;
             SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         }
 
-        void CreateForm()
+        /// <summary>Open windows in menu order.</summary>
+        IEnumerable<WidgetForm> Panes() => Settings.Panes.Where(forms.ContainsKey).Select(p => forms[p]).ToList();
+
+        WidgetForm Pane(Sections pane) => forms.TryGetValue(pane, out WidgetForm f) ? f : null;
+
+        void RelayoutAll()
         {
-            if (exiting) return;
-            WidgetForm old = form;
-            form = new WidgetForm(service, settings, menu, icon);
+            foreach (WidgetForm f in Panes()) f.Relayout();
+        }
+
+        void OpenPane(Sections pane, bool byUser)
+        {
+            if (exiting || forms.ContainsKey(pane)) return;
+            var form = new WidgetForm(pane, service, settings, feed, github, menu, icon, Panes, Toggle, SetRange);
+            if (byUser) form.MakeRoomOnOpen();
             form.HandleDestroyed += OnFormHandleDestroyed;
             form.FormClosing += OnFormClosing;
+            forms[pane] = form;
             form.Show();
-            if (old != null)
-            {
-                old.HandleDestroyed -= OnFormHandleDestroyed;
-                old.FormClosing -= OnFormClosing;
-                try { old.Dispose(); } catch { /* already gone */ }
-            }
+        }
+
+        void ClosePane(Sections pane)
+        {
+            if (!forms.TryGetValue(pane, out WidgetForm form)) return;
+            forms.Remove(pane);
+            form.HandleDestroyed -= OnFormHandleDestroyed;
+            form.FormClosing -= OnFormClosing;
+            try { form.Hide(); } catch { /* already gone */ }
+            // Often closed by a click in its own footer: let that click finish first.
+            OnUi(() => { try { form.Dispose(); } catch { /* already gone */ } });
+        }
+
+        /// <summary>Opens and closes windows to match the settings.</summary>
+        void SyncPanes(bool byUser)
+        {
+            foreach (Sections pane in Settings.Panes)
+                if (Showing(pane)) OpenPane(pane, byUser);
+                else ClosePane(pane);
+        }
+
+        void RebuildForms()
+        {
+            if (exiting) return;
+            foreach (Sections pane in forms.Keys.ToList()) ClosePane(pane);
+            SyncPanes(byUser: false);
         }
 
         // If Explorer restarts, Windows destroys windows owned by the old desktop. Rebuild ours.
         void OnFormHandleDestroyed(object sender, EventArgs e)
         {
-            if (exiting || sender != form || ((Form)sender).RecreatingHandle) return;
+            if (exiting || !forms.ContainsValue((WidgetForm)sender) || ((Form)sender).RecreatingHandle) return;
             rebuild.Start();
         }
 
@@ -91,7 +132,7 @@ namespace UsageWidget
         {
             if (exiting) return;
             if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; return; } // Alt+F4: use the menu's Exit
-            ExitApp(disposeForm: false); // Windows is shutting down or logging off; the form closes itself
+            ExitApp(disposeForms: false); // Windows is shutting down or logging off; the windows close themselves
         }
 
         void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
@@ -99,13 +140,15 @@ namespace UsageWidget
             if (e.Mode == PowerModes.Resume) OnUi(() => service.RefreshSoon(TimeSpan.FromSeconds(8)));
         }
 
-        void OnDisplaySettingsChanged(object sender, EventArgs e) => OnUi(() => form?.EnsureOnScreen());
+        void OnDisplaySettingsChanged(object sender, EventArgs e) => OnUi(() =>
+        {
+            foreach (WidgetForm f in Panes()) f.EnsureOnScreen();
+        });
 
         void OnUi(Action action)
         {
-            WidgetForm f = form;
-            if (f != null && f.IsHandleCreated && !f.IsDisposed)
-                try { f.BeginInvoke(action); } catch (InvalidOperationException) { }
+            if (!exiting && ui.IsHandleCreated)
+                try { ui.BeginInvoke(action); } catch (InvalidOperationException) { }
         }
 
         void UpdateTrayText()
@@ -125,8 +168,21 @@ namespace UsageWidget
         {
             var m = new ContextMenuStrip { ShowImageMargin = false, ShowCheckMargin = true };
 
-            m.Items.Add(Item("Refresh now", () => service.RefreshNow()));
+            m.Items.Add(Item("Refresh now", RefreshAll));
             m.Items.Add(new ToolStripSeparator());
+
+            var view = new ToolStripMenuItem("Windows");
+            view.DropDownItems.Add(Choice("Plan limits", () => Showing(Sections.Limits), () => Toggle(Sections.Limits)));
+            view.DropDownItems.Add(Choice("Live tokens (graph)", () => Showing(Sections.Tokens), () => Toggle(Sections.Tokens)));
+            view.DropDownItems.Add(Choice("GitHub activity", () => Showing(Sections.GitHub), () => Toggle(Sections.GitHub)));
+            view.DropDownItems.Add(new ToolStripSeparator());
+            foreach (var (label, minutes) in new[] { ("Graph: last hour", 60), ("Graph: last 6 hours", 360), ("Graph: last 24 hours", 1440) })
+                view.DropDownItems.Add(Choice(label, () => settings.TokenRange == minutes, () =>
+                {
+                    if (!Showing(Sections.Tokens)) Toggle(Sections.Tokens);
+                    SetRange(minutes);
+                }));
+            m.Items.Add(view);
 
             var position = new ToolStripMenuItem("Position");
             position.DropDownItems.Add(Choice("On desktop (under windows)", () => settings.Mode == WindowMode.Desktop, () => SetMode(WindowMode.Desktop)));
@@ -167,7 +223,7 @@ namespace UsageWidget
             {
                 startup.Checked = SafeAutoStartEnabled();
                 trayItem.Checked = settings.TrayIcon;
-                foreach (ToolStripMenuItem parent in new[] { position, size, opacity, interval })
+                foreach (ToolStripMenuItem parent in new[] { view, position, size, opacity, interval })
                     foreach (ToolStripMenuItem child in parent.DropDownItems.OfType<ToolStripMenuItem>())
                         child.Checked = child.Tag is Func<bool> isChecked && isChecked();
 
@@ -180,7 +236,7 @@ namespace UsageWidget
                     {
                         settings.SetHidden(a.Key, !settings.IsHidden(a.Key));
                         settings.Save();
-                        form?.Relayout();
+                        RelayoutAll();
                         UpdateTrayText();
                         service.Tick();
                     }) { Checked = !settings.IsHidden(a.Key), ToolTipText = a.Source.Location });
@@ -200,6 +256,63 @@ namespace UsageWidget
             try { return AutoStart.IsEnabled(); } catch { return false; }
         }
 
+        // ---- windows -----------------------------------------------------------------------------
+
+        bool Showing(Sections section) => (settings.Show & section) != 0;
+
+        /// <summary>Opens or closes one window. The last one open stays open.</summary>
+        void Toggle(Sections section)
+        {
+            Sections next = settings.Show ^ section;
+            if (next == 0) return;
+            settings.Show = next;
+            settings.Save();
+            ApplySections(byUser: true);
+            RelayoutAll(); // the open/closed links in each footer
+        }
+
+        /// <summary>Opens and closes windows, and starts or stops the work behind them, to match the settings.</summary>
+        void ApplySections(bool byUser)
+        {
+            if (Showing(Sections.Tokens) && !live.Enabled) StartTokens();
+            else if (!Showing(Sections.Tokens) && live.Enabled) StopTokens();
+            if (Showing(Sections.GitHub)) github.Tick();
+            SyncPanes(byUser);
+        }
+
+        void RefreshAll()
+        {
+            service.RefreshNow();
+            if (Showing(Sections.GitHub)) github.RefreshNow();
+        }
+
+        void SetRange(int minutes)
+        {
+            settings.TokenRange = minutes;
+            settings.Save();
+            Pane(Sections.Tokens)?.Relayout();
+        }
+
+        void StartTokens()
+        {
+            PollTokens();
+            live.Start();
+        }
+
+        /// <summary>The token view is closed: stop reading logs and let its history go.</summary>
+        void StopTokens()
+        {
+            live.Stop();
+            feed.Clear();
+            Native.TrimMemory();
+        }
+
+        void PollTokens()
+        {
+            feed.SetAccounts(service.Visible);
+            feed.Poll();
+        }
+
         void SetMode(WindowMode mode)
         {
             settings.Mode = mode;
@@ -209,7 +322,7 @@ namespace UsageWidget
         void Apply()
         {
             settings.Save();
-            form?.ApplySettings();
+            foreach (WidgetForm f in Panes()) f.ApplySettings();
         }
 
         void OpenSettingsFile()
@@ -226,30 +339,37 @@ namespace UsageWidget
             settings.Opacity = loaded.Opacity;
             settings.Scale = loaded.Scale;
             settings.RefreshSeconds = loaded.RefreshSeconds;
+            settings.TokenRange = loaded.TokenRange;
+            settings.Show = loaded.Show;
+            ApplySections(byUser: true);
             settings.TrayIcon = loaded.TrayIcon;
             settings.ClaudeDirs = loaded.ClaudeDirs;
             settings.CodexDirs = loaded.CodexDirs;
             settings.T3Dir = loaded.T3Dir;
             settings.HiddenAccounts = loaded.HiddenAccounts;
             tray.Visible = settings.TrayIcon;
-            form?.ApplySettings();
+            foreach (WidgetForm f in Panes()) f.ApplySettings();
+            RelayoutAll();
             service.RefreshNow();
         }
 
-        void ExitApp() => ExitApp(disposeForm: true);
+        void ExitApp() => ExitApp(disposeForms: true);
 
-        void ExitApp(bool disposeForm)
+        void ExitApp(bool disposeForms)
         {
             if (exiting) return;
             exiting = true;
             settings.Save();
             tick.Stop();
             rebuild.Stop();
+            live.Stop();
             SystemEvents.PowerModeChanged -= OnPowerModeChanged;
             SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
             tray.Visible = false;
             tray.Dispose();
-            if (disposeForm) form?.Dispose();
+            if (disposeForms)
+                foreach (WidgetForm f in Panes()) f.Dispose();
+            ui.Dispose();
             ExitThread();
         }
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -11,6 +12,10 @@ namespace UsageWidget
 {
     enum WindowMode { Desktop, Normal, OnTop }
 
+    /// <summary>The widget's windows; any combination can be open.</summary>
+    [Flags]
+    enum Sections { Limits = 1, Tokens = 2, GitHub = 4 }
+
     /// <summary>Plain key=value settings in %APPDATA%\UsageWidget\settings.ini.</summary>
     sealed class Settings
     {
@@ -18,21 +23,32 @@ namespace UsageWidget
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "UsageWidget");
         public static string FilePath => Path.Combine(Folder, "settings.ini");
 
-        public int X = int.MinValue;
-        public int Y = int.MinValue;
+        /// <summary>Every window, in menu order.</summary>
+        public static readonly Sections[] Panes = { Sections.Limits, Sections.Tokens, Sections.GitHub };
+
+        readonly Dictionary<Sections, Point> positions = new Dictionary<Sections, Point>(); // windows never moved have none
         public WindowMode Mode = WindowMode.Desktop;
         public int Opacity = 100;          // percent
         public float Scale = 1f;           // on top of the monitor's DPI scaling
         public int RefreshSeconds = 60;
+        public Sections Show = Sections.Limits;
+        public int TokenRange = 60;        // minutes shown by the token graph: 60, 360 or 1440
         public bool TrayIcon = true;
         public string ClaudeDirs = "";     // extra Claude config dirs, ';' separated
         public string CodexDirs = "";      // extra Codex homes, ';' separated
         public string T3Dir = "";          // T3 Code data dir if not ~/.t3
         public string HiddenAccounts = ""; // account keys to hide, ';' separated
 
+        public Point? PositionOf(Sections pane) => positions.TryGetValue(pane, out Point p) ? p : (Point?)null;
+
+        public void SetPosition(Sections pane, Point p) => positions[pane] = p;
+
         public static Settings Load()
         {
             var s = new Settings();
+            bool sawSections = false;
+            string oldView = null;
+            var coords = new Dictionary<string, int>();
             try
             {
                 if (!File.Exists(FilePath)) return s;
@@ -46,8 +62,6 @@ namespace UsageWidget
                     string value = line.Substring(eq + 1).Trim();
                     switch (key)
                     {
-                        case "x": int.TryParse(value, out s.X); break;
-                        case "y": int.TryParse(value, out s.Y); break;
                         case "mode":
                             s.Mode = value == "top" ? WindowMode.OnTop : value == "normal" ? WindowMode.Normal : WindowMode.Desktop;
                             break;
@@ -56,16 +70,40 @@ namespace UsageWidget
                             if (float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out float sc))
                                 s.Scale = Math.Max(0.6f, Math.Min(2f, sc));
                             break;
+                        case "sections":
+                            sawSections = true;
+                            Sections show = 0;
+                            foreach (string name in value.Split(',', ';', ' '))
+                                if (Enum.TryParse(name.Trim(), true, out Sections one)) show |= one;
+                            if (show != 0) s.Show = show;
+                            break;
+                        case "view": oldView = value; break; // before 1.2: one view at a time
+                        case "token_range":
+                            if (int.TryParse(value, out int range)) s.TokenRange = range >= 1440 ? 1440 : range >= 360 ? 360 : 60;
+                            break;
                         case "refresh_seconds": if (int.TryParse(value, out int r)) s.RefreshSeconds = Math.Max(20, Math.Min(3600, r)); break;
                         case "tray_icon": s.TrayIcon = value != "0" && !value.Equals("false", StringComparison.OrdinalIgnoreCase); break;
                         case "claude_dirs": s.ClaudeDirs = value; break;
                         case "codex_dirs": s.CodexDirs = value; break;
                         case "t3_dir": s.T3Dir = value; break;
                         case "hidden_accounts": s.HiddenAccounts = value; break;
+                        default: // limits_x, tokens_y ... and x, y from before 1.3
+                            if ((key == "x" || key == "y" || key.EndsWith("_x") || key.EndsWith("_y")) && int.TryParse(value, out int n)) coords[key] = n;
+                            break;
                     }
                 }
             }
             catch { /* unreadable settings: fall back to defaults */ }
+            if (!sawSections && oldView == "tokens") s.Show = Sections.Tokens;
+
+            foreach (Sections pane in Panes)
+            {
+                string name = pane.ToString().ToLowerInvariant();
+                if (coords.TryGetValue(name + "_x", out int px) && coords.TryGetValue(name + "_y", out int py)) s.positions[pane] = new Point(px, py);
+            }
+            // Before 1.3 everything was one window: its spot goes to the first window that's open.
+            if (s.positions.Count == 0 && coords.TryGetValue("x", out int x) && coords.TryGetValue("y", out int y) && x != int.MinValue)
+                s.positions[Panes.First(p => (s.Show & p) != 0)] = new Point(x, y);
             return s;
         }
 
@@ -77,13 +115,23 @@ namespace UsageWidget
                 var sb = new StringBuilder();
                 sb.AppendLine("# Usage Widget settings. Most options are in the widget's right-click menu.");
                 sb.AppendLine("# Edit while the widget is closed, or use 'Reload settings' from the menu.");
-                sb.AppendLine($"x={X}");
-                sb.AppendLine($"y={Y}");
                 sb.AppendLine("# mode: desktop (stays under other windows) | normal | top (always on top)");
                 sb.AppendLine("mode=" + (Mode == WindowMode.OnTop ? "top" : Mode == WindowMode.Normal ? "normal" : "desktop"));
                 sb.AppendLine($"opacity={Opacity}");
                 sb.AppendLine("scale=" + Scale.ToString("0.##", CultureInfo.InvariantCulture));
                 sb.AppendLine($"refresh_seconds={RefreshSeconds}");
+                sb.AppendLine("# sections: the windows that are open, any of limits, tokens (live token graph), github");
+                sb.AppendLine("sections=" + string.Join(",", Panes.Where(one => (Show & one) != 0).Select(one => one.ToString().ToLowerInvariant())));
+                sb.AppendLine("# token_range: 60 | 360 | 1440 minutes");
+                sb.AppendLine($"token_range={TokenRange}");
+                sb.AppendLine("# Where each window sits on screen; a window without one goes beside the others.");
+                foreach (Sections pane in Panes)
+                    if (positions.TryGetValue(pane, out Point p))
+                    {
+                        string name = pane.ToString().ToLowerInvariant();
+                        sb.AppendLine($"{name}_x={p.X}");
+                        sb.AppendLine($"{name}_y={p.Y}");
+                    }
                 sb.AppendLine("tray_icon=" + (TrayIcon ? "1" : "0"));
                 sb.AppendLine("# Extra accounts: folders separated by ';'. ~/.claude, ~/.codex, CLAUDE_CONFIG_DIR,");
                 sb.AppendLine("# CODEX_HOME and every account set up in T3 Code are found automatically.");
